@@ -1,0 +1,273 @@
+"""Scheduled Reels for Super Deals India (the Baggu animated ad series).
+
+Stages (run by GitHub Actions, see .github/workflows/reels.yml):
+  python -m ig_autopost.reels prepare   -> picks the earliest due, not-yet-posted row of
+                                           content/reels_calendar.csv and renders that episode
+  python -m ig_autopost.reels publish   -> uploads the video to Instagram as a Reel (and to the
+                                           Facebook Page as a Reel), records it in posts/reels_posted.json
+  python -m ig_autopost.reels publish --dry-run  -> uploads to Instagram and waits for processing,
+                                           but never publishes anything (safe test)
+
+The video is uploaded straight from the runner (resumable upload), so it never needs a public URL.
+"""
+import argparse
+import csv
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import requests
+
+BASE = Path(__file__).resolve().parent.parent
+CALENDAR = BASE / "content" / "reels_calendar.csv"
+POSTED = BASE / "posts" / "reels_posted.json"
+SERIES = BASE / "reels" / "series"
+WORK = BASE / "reels" / "build"
+STATE = WORK / "pending.json"
+IST = timezone(timedelta(hours=5, minutes=30))
+
+API_VERSION = os.environ.get("IG_API_VERSION") or "v24.0"
+GRAPH = f"https://graph.facebook.com/{API_VERSION}"
+RUPLOAD_IG = f"https://rupload.facebook.com/ig-api-upload/{API_VERSION}"
+RUPLOAD_FB = f"https://rupload.facebook.com/video-upload/{API_VERSION}"
+
+
+# ------------------------------------------------------------------ helpers
+def today_ist():
+    return datetime.now(IST).strftime("%Y-%m-%d")
+
+
+def load_posted():
+    return json.loads(POSTED.read_text(encoding="utf-8")) if POSTED.exists() else {}
+
+
+def save_posted(posted):
+    POSTED.parent.mkdir(parents=True, exist_ok=True)
+    POSTED.write_text(json.dumps(posted, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_rows():
+    with open(CALENDAR, encoding="utf-8", newline="") as f:
+        return [r for r in csv.DictReader(f) if r.get("date", "").strip()]
+
+
+def caption_of(row):
+    # In the CSV, "||" marks a line break (keeps every row on one line)
+    return "\n".join(part.strip() for part in row["caption"].split("||")).strip()
+
+
+def set_output(name, value):
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a") as f:
+            f.write(f"{name}={value}\n")
+
+
+def _check(r, what):
+    if r.status_code >= 400:
+        raise RuntimeError(f"{what} error {r.status_code}: {r.text}")
+    return r.json()
+
+
+def _token():
+    return os.environ["IG_ACCESS_TOKEN"]
+
+
+# ------------------------------------------------------------------ prepare
+def pick_row(date, force_date=False):
+    """The row to post now: the given date if forced, else the earliest due row not posted yet."""
+    posted = load_posted()
+    rows = load_rows()
+    if force_date:
+        return next((r for r in rows if r["date"].strip() == date), None)
+    due = sorted((r for r in rows if r["date"].strip() <= date and r["date"].strip() not in posted),
+                 key=lambda r: r["date"])
+    return due[0] if due else None
+
+
+def prepare(date, force_date=False):
+    row = pick_row(date, force_date)
+    if not row:
+        print(f"No Reel due on {date} (or all due Reels are already posted).")
+        set_output("ready", "false")
+        return
+    key = row["date"].strip()
+    if key in load_posted():
+        print(f"Reel for {key} is already posted.")
+        set_output("ready", "false")
+        return
+    ep = row["episode"].strip()
+    print(f"Rendering {ep} for {key} ...")
+    subprocess.check_call([sys.executable, "run.py", ep, "build"], cwd=SERIES)
+    sys.path.insert(0, str(SERIES))
+    import importlib
+    filename = importlib.import_module(ep).FILENAME
+    WORK.mkdir(parents=True, exist_ok=True)
+    video = WORK / filename
+    shutil.copyfile(SERIES / "out" / filename, video)
+    STATE.write_text(json.dumps({"date": key, "episode": ep, "video": str(video),
+                                 "caption": caption_of(row),
+                                 "thumb_offset_ms": int(row.get("thumb_offset_ms") or 14000)},
+                                ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Ready: {video} ({video.stat().st_size // 1024} KB)")
+    set_output("ready", "true")
+    set_output("video", str(video))
+
+
+# ------------------------------------------------------------------ Instagram
+def ig_wait(container_id, timeout=900):
+    start = time.time()
+    while time.time() - start < timeout:
+        info = _check(requests.get(f"{GRAPH}/{container_id}", params={
+            "fields": "status_code,status", "access_token": _token()}, timeout=30), "Instagram status")
+        code = info.get("status_code")
+        if code == "FINISHED":
+            return
+        if code in ("ERROR", "EXPIRED"):
+            raise RuntimeError(f"Instagram could not process the video: {info}")
+        time.sleep(10)
+    raise TimeoutError(f"Instagram still processing after {timeout}s (container {container_id})")
+
+
+def _recent_media_ids(ig_id):
+    try:
+        data = _check(requests.get(f"{GRAPH}/{ig_id}/media", params={
+            "fields": "id", "limit": 5, "access_token": _token()}, timeout=30), "Instagram media")
+        return [m["id"] for m in data.get("data", [])]
+    except Exception:
+        return []
+
+
+def ig_upload(video, caption, thumb_offset_ms):
+    """Create a Reels container and upload the file to it. Returns the container id."""
+    ig_id = os.environ["IG_USER_ID"]
+    res = _check(requests.post(f"{GRAPH}/{ig_id}/media", data={
+        "media_type": "REELS", "upload_type": "resumable", "caption": caption,
+        "share_to_feed": "true", "thumb_offset": str(thumb_offset_ms),
+        "access_token": _token()}, timeout=60), "Instagram create container")
+    cid = res["id"]
+    data = Path(video).read_bytes()
+    up = requests.post(res.get("uri") or f"{RUPLOAD_IG}/{cid}", headers={
+        "Authorization": f"OAuth {_token()}", "offset": "0", "file_size": str(len(data)),
+        "Content-Type": "application/octet-stream"}, data=data, timeout=300)
+    _check(up, "Instagram video upload")
+    ig_wait(cid)
+    return cid
+
+
+def ig_publish(cid):
+    ig_id = os.environ["IG_USER_ID"]
+    before = _recent_media_ids(ig_id)
+    media_id = None
+    for attempt in range(4):
+        r = requests.post(f"{GRAPH}/{ig_id}/media_publish", data={
+            "creation_id": cid, "access_token": _token()}, timeout=90)
+        if r.status_code < 400:
+            media_id = r.json()["id"]
+            break
+        transient = r.status_code >= 500 or '"is_transient":true' in r.text
+        if not transient or attempt == 3:
+            raise RuntimeError(f"Instagram publish error {r.status_code}: {r.text}")
+        # Instagram sometimes publishes and still returns an error: check before retrying
+        time.sleep(30)
+        new_ids = [m for m in _recent_media_ids(ig_id) if m not in before]
+        if new_ids:
+            media_id = new_ids[0]
+            break
+    link = None
+    try:
+        link = _check(requests.get(f"{GRAPH}/{media_id}", params={
+            "fields": "permalink", "access_token": _token()}, timeout=30), "Instagram permalink").get("permalink")
+    except Exception as e:
+        print(f"::warning::Posted, but could not read the link: {e}")
+    return media_id, link
+
+
+# ------------------------------------------------------------------ Facebook
+def fb_page():
+    """Return (page_id, page_access_token) for the Page linked to the Instagram account (or FB_PAGE_ID)."""
+    want = os.environ.get("FB_PAGE_ID")
+    ig_id = os.environ.get("IG_USER_ID")
+    pages = _check(requests.get(f"{GRAPH}/me/accounts", params={
+        "fields": "id,name,access_token,instagram_business_account", "limit": 50,
+        "access_token": _token()}, timeout=30), "Facebook pages").get("data", [])
+    for p in pages:
+        linked = (p.get("instagram_business_account") or {}).get("id")
+        if (want and p["id"] == want) or (not want and linked == ig_id):
+            return p["id"], p["access_token"]
+    if len(pages) == 1 and not want:
+        return pages[0]["id"], pages[0]["access_token"]
+    raise RuntimeError("Facebook Page not found for this token. Set FB_PAGE_ID or check the Page access.")
+
+
+def fb_reel(video, caption):
+    page_id, ptoken = fb_page()
+    start = _check(requests.post(f"{GRAPH}/{page_id}/video_reels", data={
+        "upload_phase": "start", "access_token": ptoken}, timeout=60), "Facebook reel start")
+    vid = start["video_id"]
+    data = Path(video).read_bytes()
+    _check(requests.post(start.get("upload_url") or f"{RUPLOAD_FB}/{vid}", headers={
+        "Authorization": f"OAuth {ptoken}", "offset": "0", "file_size": str(len(data))},
+        data=data, timeout=300), "Facebook reel upload")
+    _check(requests.post(f"{GRAPH}/{page_id}/video_reels", data={
+        "upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED",
+        "description": caption, "access_token": ptoken}, timeout=60), "Facebook reel publish")
+    return vid, f"https://www.facebook.com/reel/{vid}"
+
+
+def fb_enabled():
+    return (os.environ.get("POST_TO_FACEBOOK") or "true").lower() != "false"
+
+
+# ------------------------------------------------------------------ publish
+def publish(dry_run=False):
+    if not STATE.exists():
+        print("Nothing prepared.")
+        return
+    job = json.loads(STATE.read_text(encoding="utf-8"))
+    key = job["date"]
+    posted = load_posted()
+    if key in posted and "instagram" in posted[key]:
+        print(f"{key} already on Instagram: {posted[key]['instagram']}")
+    else:
+        cid = ig_upload(job["video"], job["caption"], job["thumb_offset_ms"])
+        if dry_run:
+            print(f"DRY RUN OK: Instagram accepted and processed {job['episode']} (container {cid}). "
+                  "Nothing was published.")
+            return
+        media_id, link = ig_publish(cid)
+        posted[key] = {"episode": job["episode"], "media_id": media_id, "instagram": link,
+                       "posted_at": datetime.now(IST).isoformat(timespec="seconds")}
+        save_posted(posted)
+        print(f"Posted {job['episode']} to Instagram: {link}")
+    if dry_run:
+        return
+    entry = posted[key]
+    if fb_enabled() and "facebook" not in entry:
+        try:  # a Facebook problem never undoes or blocks the Instagram Reel
+            vid, flink = fb_reel(job["video"], job["caption"])
+            entry["facebook"] = flink
+            entry.pop("facebook_error", None)
+            print(f"Posted {job['episode']} to Facebook: {flink}")
+        except Exception as e:
+            entry["facebook_error"] = str(e)[:500]
+            print(f"::warning::Facebook Reel failed for {key}: {e}")
+        posted[key] = entry
+        save_posted(posted)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("stage", choices=["prepare", "publish"])
+    ap.add_argument("--date", default=None, help="YYYY-MM-DD. With prepare: post exactly this calendar row.")
+    ap.add_argument("--dry-run", action="store_true", help="publish: upload and check only, never post")
+    a = ap.parse_args()
+    if a.stage == "prepare":
+        prepare(a.date or today_ist(), force_date=bool(a.date))
+    else:
+        publish(dry_run=a.dry_run)
