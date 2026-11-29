@@ -1,0 +1,71 @@
+name: Scheduled Reels (Baggu series)
+
+on:
+  schedule:
+    - cron: "15 7 * * *"   # 07:15 UTC = 12:45 PM IST; render takes a few minutes, so the Reel goes out around 1 PM
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Post exactly this calendar row (YYYY-MM-DD). Leave empty for the next due Reel."
+        required: false
+      dry_run:
+        description: "Test only: render and upload to Instagram, but do NOT publish"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scheduled-reels
+  cancel-in-progress: false
+
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -r requirements.txt -r reels/series/requirements.txt
+
+      - name: Fonts and logo for the series
+        run: python reels/setup_assets.py
+
+      - name: Render the due episode
+        id: prep
+        run: python -m ig_autopost.reels prepare ${{ github.event.inputs.date && format('--date {0}', github.event.inputs.date) || '' }}
+
+      - name: Keep a copy of the video (Actions > this run > Artifacts)
+        if: steps.prep.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel-video
+          path: reels/build/*.mp4
+          retention-days: 14
+
+      - name: Publish Reel (Instagram + Facebook)
+        if: steps.prep.outputs.ready == 'true'
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_API_VERSION: ${{ vars.IG_API_VERSION }}
+          FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+          POST_TO_FACEBOOK: ${{ vars.POST_TO_FACEBOOK }}
+        run: python -m ig_autopost.reels publish ${{ github.event.inputs.dry_run == 'true' && '--dry-run' || '' }}
+
+      - name: Record post
+        if: always() && steps.prep.outputs.ready == 'true' && github.event.inputs.dry_run != 'true'
+        run: |
+          git config user.name "sdi-bot"
+          git config user.email "sdi-bot@users.noreply.github.com"
+          git add posts/reels_posted.json || true
+          git commit -m "Reel posted $(date -u +%F)" || { echo "nothing to commit"; exit 0; }
+          for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 5; done
