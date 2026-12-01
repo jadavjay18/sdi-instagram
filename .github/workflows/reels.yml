@@ -2,7 +2,12 @@ name: Scheduled Reels (Baggu series)
 
 on:
   schedule:
-    - cron: "15 7 * * *"   # 07:15 UTC = 12:45 PM IST; render takes a few minutes, so the Reel goes out around 1 PM
+    # 12:45, 2:45, 4:45 and 6:45 PM IST. The first run inside the 12:30-9 PM IST window posts the
+    # day's Reel; later runs see it is already posted and stop. (GitHub can start scheduled runs late.)
+    - cron: "15 7 * * *"
+    - cron: "15 9 * * *"
+    - cron: "15 11 * * *"
+    - cron: "15 13 * * *"
   workflow_dispatch:
     inputs:
       date:
