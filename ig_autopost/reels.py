@@ -90,7 +90,23 @@ def pick_row(date, force_date=False):
     return due[0] if due else None
 
 
+# Scheduled runs post only inside this IST window. GitHub can start a scheduled run hours late,
+# so several cron times are set and any run outside the window simply waits for the next one.
+WINDOW_IST = (12, 30, 21, 0)  # 12:30 PM to 9:00 PM
+
+
+def in_window(now=None):
+    now = now or datetime.now(IST)
+    start = now.replace(hour=WINDOW_IST[0], minute=WINDOW_IST[1], second=0, microsecond=0)
+    end = now.replace(hour=WINDOW_IST[2], minute=WINDOW_IST[3], second=0, microsecond=0)
+    return start <= now <= end
+
+
 def prepare(date, force_date=False):
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not in_window():
+        print(f"Outside the posting window ({datetime.now(IST):%H:%M} IST). Nothing posted; the next run will post.")
+        set_output("ready", "false")
+        return
     row = pick_row(date, force_date)
     if not row:
         print(f"No Reel due on {date} (or all due Reels are already posted).")
