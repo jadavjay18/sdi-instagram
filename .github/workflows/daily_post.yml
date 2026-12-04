@@ -3,6 +3,8 @@ name: Daily Instagram post
 on:
   schedule:
     - cron: "0 14 * * *"   # 14:00 UTC = 7:30 PM IST (GitHub may start a few minutes late)
+    - cron: "15 15 * * *"  # backup 8:45 PM IST (skips if already posted)
+    - cron: "30 17 * * *"  # backup 11:00 PM IST (skips if already posted)
   workflow_dispatch:
     inputs:
       date:
