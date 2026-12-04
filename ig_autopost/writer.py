@@ -43,9 +43,17 @@ LIMITS = {"cover_kicker": 18, "cover_title": 48, "cover_sub": 110}
 SLIDE_LIMITS = {"heading": 40, "body": 200, "tip": 80}
 
 
-def _call_gemini(prompt: str) -> str:
+FALLBACK_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"]
+
+
+def _models():
+    primary = os.environ.get("GEMINI_MODEL") or "gemini-3.6-flash"
+    extra = [m.strip() for m in (os.environ.get("GEMINI_FALLBACK_MODELS") or "").split(",") if m.strip()]
+    return [primary] + [m for m in (extra or FALLBACK_MODELS) if m != primary]
+
+
+def _call_gemini(prompt: str, model: str) -> str:
     key = os.environ["GEMINI_API_KEY"]
-    model = os.environ.get("GEMINI_MODEL") or "gemini-3.6-flash"
     r = requests.post(
         GEMINI_URL.format(model=model),
         headers={"x-goog-api-key": key, "Content-Type": "application/json"},
@@ -93,9 +101,12 @@ def write_post(row: dict) -> dict:
                            points="; ".join(f"{i}) {p}" for i, p in enumerate(points, 1)),
                            n=len(points))
     last_err = None
-    for attempt in range(3):
+    models = _models()
+    # Gemini is sometimes overloaded (503) for minutes at a time: retry with longer waits and other models
+    for attempt in range(9):
+        model = models[attempt % len(models)]
         try:
-            raw = _call_gemini(prompt)
+            raw = _call_gemini(prompt, model)
             raw = re.sub(r"^```(json)?|```$", "", raw.strip()).strip()
             c = json.loads(raw)
             problems = _validate(c, len(points))
@@ -103,12 +114,21 @@ def write_post(row: dict) -> dict:
                 c["pillar"] = row["pillar"]
                 c["topic"] = row["topic"]
                 c["hashtags"] = [h.strip().lstrip("#").replace(" ", "") for h in c["hashtags"] if h.strip()][:12]
+                print(f"Copy written by {model} (attempt {attempt + 1})")
                 return c
-            last_err = "; ".join(problems)
-            prompt += f"\n\nYour previous answer was rejected: {last_err}. Fix these and return JSON again."
+            last_err = f"{model}: " + "; ".join(problems)
+            prompt += f"\n\nYour previous answer was rejected: {'; '.join(problems)}. Fix these and return JSON again."
+            time.sleep(5)
+        except requests.HTTPError as e:
+            code = e.response.status_code if e.response is not None else None
+            last_err = f"{model}: HTTP {code}"
+            print(f"Gemini {model} returned HTTP {code} (attempt {attempt + 1})")
+            if code in (400, 404) and model != models[0] and model in models:
+                models.remove(model)  # fallback model name not available: stop trying it
+            time.sleep(min(15 * (attempt + 1), 60))
         except Exception as e:  # network / JSON errors
-            last_err = repr(e)
-        time.sleep(5 * (attempt + 1))
+            last_err = f"{model}: {e!r}"
+            time.sleep(min(15 * (attempt + 1), 60))
     raise RuntimeError(f"Gemini could not produce valid post content: {last_err}")
 
 
