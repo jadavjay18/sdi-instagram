@@ -1,13 +1,11 @@
-name: Scheduled Reels (Baggu series)
+name: Scheduled Reels (Baggu + Dealu)
 
 on:
   schedule:
-    # 12:45, 2:45, 4:45 and 6:45 PM IST. The first run inside the 12:30-9 PM IST window posts the
-    # day's Reel; later runs see it is already posted and stop. (GitHub can start scheduled runs late.)
-    - cron: "15 7 * * *"
-    - cron: "15 9 * * *"
-    - cron: "15 11 * * *"
-    - cron: "15 13 * * *"
+    # Every hour from 5:50 AM to 7:50 PM IST. GitHub often starts scheduled runs hours late, so many
+    # cron times are set. A run posts only inside the 12:30-9 PM IST window, at most one Reel per day;
+    # other runs see that and stop.
+    - cron: "20 0-14 * * *"
   workflow_dispatch:
     inputs:
       date:
