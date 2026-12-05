@@ -108,7 +108,7 @@ def prepare(date, force_date=False):
         print(f"Outside the posting window ({datetime.now(IST):%H:%M} IST). Nothing posted; the next run will post.")
         set_output("ready", "false")
         return
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+    if not force_date:  # scheduled runs and the cron-job.org 1 PM trigger: at most one Reel per day
         today = datetime.now(IST).strftime("%Y-%m-%d")
         if any(str(v.get("posted_at", "")).startswith(today) for v in load_posted().values()):
             print("A Reel was already posted today; a missed Reel waits for tomorrow.")
