@@ -1,27 +1,33 @@
-# Baggu Reels: automatic posting
+# Reels: automatic posting (Baggu + Dealu)
 
-Ye folder Super Deals India ke 5 Baggu Reels ko apne-aap Instagram aur Facebook Page pe post karta hai.
+Ye folder Super Deals India ke Reels (5 Baggu + 6 "Dealu: The Art of Deals") ko apne-aap Instagram aur Facebook Page pe post karta hai.
 
 ## Kaise chalta hai
-- `.github/workflows/reels.yml` roz 12:45 PM IST pe chalta hai.
-- `content/reels_calendar.csv` mein jis din ka Reel hai, us din GitHub `reels/series/` ke code se video banata hai (lagbhag 2 minute), phir Instagram pe Reel aur Facebook Page pe Reel post karta hai.
+- `.github/workflows/reels.yml` din mein har ghante chalta hai (GitHub scheduled runs kabhi kabhi ghanto late chalte hain). Post sirf 12:30 PM se 9 PM IST ke beech hota hai, aur ek din mein maximum ek Reel.
+- `content/reels_calendar.csv` mein jis din ka Reel hai, us din: Baggu episode (`ep1`-`ep5`) ho to GitHub `reels/series/` ke code se video banata hai; Dealu episode (`dealu1`-`dealu6`) ho to `reels/dealu/` ka bana hua video seedha use hota hai. Phir Instagram aur Facebook Page pe Reel post hota hai.
 - Jo Reel post ho chuka hai, wo `posts/reels_posted.json` mein likha jaata hai, isliye koi Reel do baar post nahi hota.
-- Agar kisi din post fail ho jaaye, to agle din wahi Reel pehle jaayega.
+- Agar kisi din post miss ho jaaye, to agle din wahi Reel pehle jaayega (ek din mein ek hi).
 - Wahi `IG_ACCESS_TOKEN` aur `IG_USER_ID` secrets use hote hain jo daily carousel use karta hai. Kuch naya set nahi karna.
 
 ## Schedule
-| Date | Episode |
-|------|---------|
-| 1 Dec 2026 | Ep1 Electronics: Price Shock |
-| 3 Dec 2026 | Ep2 Beauty: The Long Bill |
-| 5 Dec 2026 | Ep3 Fashion: Window Shopping |
-| 7 Dec 2026 | Ep4 Kitchen: Mixer Mayhem |
-| 9 Dec 2026 | Ep5 WhatsApp: Always Late |
+| Date | Reel |
+|------|------|
+| 1 Dec 2026 | Baggu Ep1 Electronics: Price Shock (posted) |
+| 3 Dec 2026 | Baggu Ep2 Beauty: The Long Bill (posted) |
+| 6 Dec 2026 | Baggu Ep3 Fashion: Window Shopping |
+| 8 Dec 2026 | Baggu Ep4 Kitchen: Mixer Mayhem |
+| 10 Dec 2026 | Baggu Ep5 WhatsApp: Always Late |
+| 12 Dec 2026 | Dealu Ep1 Pehli Galti (Sale ka Sabr) |
+| 14 Dec 2026 | Dealu Ep2 Coupon Combo |
+| 16 Dec 2026 | Dealu Ep3 Nakli Sale ka Jaal |
+| 18 Dec 2026 | Dealu Ep4 Flash Sale ki Raftaar |
+| 20 Dec 2026 | Dealu Ep5 Cart ka Dhyaan |
+| 22 Dec 2026 | Dealu Ep6 Antim Pariksha (Finale) |
 
 Date ya caption badalna ho to `content/reels_calendar.csv` edit karo. Caption mein `||` ka matlab hai nayi line.
 
 ## Test (kuch post nahi hoga)
-GitHub > Actions > "Scheduled Reels (Baggu series)" > Run workflow > date mein `2026-12-01` likho > "dry_run" tick karo > Run.
+GitHub > Actions > "Scheduled Reels (Baggu + Dealu)" > Run workflow > date mein `2026-12-01` likho > "dry_run" tick karo > Run.
 Agar "DRY RUN OK" aaye, to sab theek hai. Ye video bana kar Instagram pe upload karta hai par publish nahi karta.
 Bana hua video us run ke "Artifacts" mein milta hai.
 

@@ -1,4 +1,4 @@
-"""Scheduled Reels for Super Deals India (the Baggu animated ad series).
+"""Scheduled Reels for Super Deals India (the Baggu ad series and the Dealu: The Art of Deals series).
 
 Stages (run by GitHub Actions, see .github/workflows/reels.yml):
   python -m ig_autopost.reels prepare   -> picks the earliest due, not-yet-posted row of
@@ -27,6 +27,7 @@ BASE = Path(__file__).resolve().parent.parent
 CALENDAR = BASE / "content" / "reels_calendar.csv"
 POSTED = BASE / "posts" / "reels_posted.json"
 SERIES = BASE / "reels" / "series"
+PREBUILT = BASE / "reels" / "dealu"  # finished Dealu episodes, posted as they are (no render step)
 WORK = BASE / "reels" / "build"
 STATE = WORK / "pending.json"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -107,6 +108,12 @@ def prepare(date, force_date=False):
         print(f"Outside the posting window ({datetime.now(IST):%H:%M} IST). Nothing posted; the next run will post.")
         set_output("ready", "false")
         return
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        today = datetime.now(IST).strftime("%Y-%m-%d")
+        if any(str(v.get("posted_at", "")).startswith(today) for v in load_posted().values()):
+            print("A Reel was already posted today; a missed Reel waits for tomorrow.")
+            set_output("ready", "false")
+            return
     row = pick_row(date, force_date)
     if not row:
         print(f"No Reel due on {date} (or all due Reels are already posted).")
@@ -118,14 +125,22 @@ def prepare(date, force_date=False):
         set_output("ready", "false")
         return
     ep = row["episode"].strip()
-    print(f"Rendering {ep} for {key} ...")
-    subprocess.check_call([sys.executable, "run.py", ep, "build"], cwd=SERIES)
-    sys.path.insert(0, str(SERIES))
-    import importlib
-    filename = importlib.import_module(ep).FILENAME
     WORK.mkdir(parents=True, exist_ok=True)
-    video = WORK / filename
-    shutil.copyfile(SERIES / "out" / filename, video)
+    if ep.startswith("dealu"):
+        src = PREBUILT / f"{ep}.mp4"
+        if not src.exists():
+            raise FileNotFoundError(f"{src} is missing: upload it to reels/dealu/ first")
+        print(f"Using the finished video {src.name} for {key}")
+        video = WORK / f"SuperDealsIndia_{ep}.mp4"
+        shutil.copyfile(src, video)
+    else:
+        print(f"Rendering {ep} for {key} ...")
+        subprocess.check_call([sys.executable, "run.py", ep, "build"], cwd=SERIES)
+        sys.path.insert(0, str(SERIES))
+        import importlib
+        filename = importlib.import_module(ep).FILENAME
+        video = WORK / filename
+        shutil.copyfile(SERIES / "out" / filename, video)
     STATE.write_text(json.dumps({"date": key, "episode": ep, "video": str(video),
                                  "caption": caption_of(row),
                                  "thumb_offset_ms": int(row.get("thumb_offset_ms") or 14000)},
