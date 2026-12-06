@@ -15,12 +15,12 @@ Ye folder Super Deals India ke Reels (5 Baggu + 6 "Dealu: The Art of Deals") ko 
 | 1 Dec 2026 | Baggu Ep1 Electronics: Price Shock (posted) |
 | 3 Dec 2026 | Baggu Ep2 Beauty: The Long Bill (posted) |
 | 6 Dec 2026 | Baggu Ep3 Fashion: Window Shopping (posted) |
-| 6 Dec 2026 | Dealu Ep1 Pehli Galti (Sale ka Sabr) |
-| 8 Dec 2026 | Dealu Ep2 Coupon Combo |
-| 10 Dec 2026 | Dealu Ep3 Nakli Sale ka Jaal |
-| 12 Dec 2026 | Dealu Ep4 Flash Sale ki Raftaar |
-| 14 Dec 2026 | Dealu Ep5 Cart ka Dhyaan |
-| 16 Dec 2026 | Dealu Ep6 Antim Pariksha (Finale) |
+| 6 Dec 2026 | Dealu Ep1 Pehli Galti (Sale ka Sabr) (posted) |
+| 7 Dec 2026 | Dealu Ep2 Coupon Combo |
+| 8 Dec 2026 | Dealu Ep3 Nakli Sale ka Jaal |
+| 9 Dec 2026 | Dealu Ep4 Flash Sale ki Raftaar |
+| 10 Dec 2026 | Dealu Ep5 Cart ka Dhyaan |
+| 11 Dec 2026 | Dealu Ep6 Antim Pariksha (Finale) |
 
 Baggu Ep4 aur Ep5 abhi schedule se hata diye gaye hain (code `reels/series/` mein hai; wapas lagane ho to calendar mein row add karo).
 
