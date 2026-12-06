@@ -80,13 +80,20 @@ def _token():
 
 
 # ------------------------------------------------------------------ prepare
+def posted_episodes(posted=None):
+    posted = load_posted() if posted is None else posted
+    return {v.get("episode") for v in posted.values()}
+
+
 def pick_row(date, force_date=False):
-    """The row to post now: the given date if forced, else the earliest due row not posted yet."""
-    posted = load_posted()
+    """The row to post now: the given date if forced, else the earliest due row not posted yet.
+    A row counts as posted when its episode is in posts/reels_posted.json."""
+    done = posted_episodes()
     rows = load_rows()
     if force_date:
-        return next((r for r in rows if r["date"].strip() == date), None)
-    due = sorted((r for r in rows if r["date"].strip() <= date and r["date"].strip() not in posted),
+        same_day = [r for r in rows if r["date"].strip() == date]
+        return next((r for r in same_day if r["episode"].strip() not in done), same_day[0] if same_day else None)
+    due = sorted((r for r in rows if r["date"].strip() <= date and r["episode"].strip() not in done),
                  key=lambda r: r["date"])
     return due[0] if due else None
 
@@ -119,12 +126,15 @@ def prepare(date, force_date=False):
         print(f"No Reel due on {date} (or all due Reels are already posted).")
         set_output("ready", "false")
         return
-    key = row["date"].strip()
-    if key in load_posted():
-        print(f"Reel for {key} is already posted.")
+    ep = row["episode"].strip()
+    posted = load_posted()
+    if ep in posted_episodes(posted):
+        print(f"{ep} is already posted.")
         set_output("ready", "false")
         return
-    ep = row["episode"].strip()
+    key = row["date"].strip()
+    if key in posted:  # two Reels on one date: keep both records
+        key = f"{key}_{ep}"
     WORK.mkdir(parents=True, exist_ok=True)
     if ep.startswith("dealu"):
         src = PREBUILT / f"{ep}.mp4"
