@@ -21,8 +21,13 @@ Ye folder Super Deals India ke Reels (5 Baggu + 6 "Dealu: The Art of Deals") ko 
 | 9 Dec 2026 | Dealu Ep4 Flash Sale ki Raftaar |
 | 10 Dec 2026 | Dealu Ep5 Cart ka Dhyaan |
 | 11 Dec 2026 | Dealu Ep6 Antim Pariksha (Finale) |
+| 12 Dec 2026 | DEALVERSE Ep1 Captain Coupon ki Shuruaat (`dealu7`) |
+| 13 Dec 2026 | DEALVERSE Ep2 Radar Rani ka Scan (`dealu8`) |
+| 14 Dec 2026 | DEALVERSE Ep3 Turbo Tez vs Fake Timer (`dealu9`) |
 
 Baggu Ep4 aur Ep5 abhi schedule se hata diye gaye hain (code `reels/series/` mein hai; wapas lagane ho to calendar mein row add karo).
+
+Custom cover: `reels/dealu/<episode>_cover.jpg` (jaise `dealu7_cover.jpg`) rakho to Instagram wahi cover lagata hai; na ho to `thumb_offset_ms` wala frame.
 
 Date ya caption badalna ho to `content/reels_calendar.csv` edit karo. Caption mein `||` ka matlab hai nayi line.
 

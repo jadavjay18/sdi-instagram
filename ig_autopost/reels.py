@@ -154,7 +154,11 @@ def prepare(date, force_date=False):
     repo = os.environ.get("GITHUB_REPOSITORY")
     public_url = (f"https://raw.githubusercontent.com/{repo}/main/reels/dealu/{ep}.mp4"
                   if repo and ep.startswith("dealu") else None)
+    cover = PREBUILT / f"{ep}_cover.jpg"  # optional custom Reel cover, e.g. reels/dealu/dealu7_cover.jpg
+    cover_url = (f"https://raw.githubusercontent.com/{repo}/main/reels/dealu/{ep}_cover.jpg"
+                 if repo and cover.exists() else None)
     STATE.write_text(json.dumps({"date": key, "episode": ep, "video": str(video), "public_url": public_url,
+                                 "cover_url": cover_url,
                                  "caption": caption_of(row),
                                  "thumb_offset_ms": int(row.get("thumb_offset_ms") or 14000)},
                                 ensure_ascii=False, indent=2), encoding="utf-8")
@@ -187,15 +191,22 @@ def _recent_media_ids(ig_id):
         return []
 
 
-def _ig_container(extra, caption, thumb_offset_ms):
+def _ig_container(extra, caption, thumb_offset_ms, cover_url=None):
     ig_id = os.environ["IG_USER_ID"]
     data = {"media_type": "REELS", "caption": caption, "share_to_feed": "true",
             "thumb_offset": str(thumb_offset_ms), "access_token": _token()}
+    if cover_url:
+        data["cover_url"] = cover_url
     data.update(extra)
-    return _check(requests.post(f"{GRAPH}/{ig_id}/media", data=data, timeout=60), "Instagram create container")
+    r = requests.post(f"{GRAPH}/{ig_id}/media", data=data, timeout=60)
+    if r.status_code >= 400 and cover_url:  # a cover problem never blocks the Reel: fall back to thumb_offset
+        print(f"::warning::Instagram refused the cover image ({r.status_code}); using thumb_offset instead")
+        data.pop("cover_url")
+        r = requests.post(f"{GRAPH}/{ig_id}/media", data=data, timeout=60)
+    return _check(r, "Instagram create container")
 
 
-def ig_upload(video, caption, thumb_offset_ms, public_url=None):
+def ig_upload(video, caption, thumb_offset_ms, public_url=None, cover_url=None):
     """Create a Reels container, upload the file and wait for processing. Returns the container id.
     Instagram's upload server sometimes answers 'ProcessingFailedError' for a good file, so each
     try starts a fresh container; after the direct uploads, a public URL (if any) is tried."""
@@ -203,7 +214,7 @@ def ig_upload(video, caption, thumb_offset_ms, public_url=None):
     last = None
     for attempt in range(3):
         try:
-            res = _ig_container({"upload_type": "resumable"}, caption, thumb_offset_ms)
+            res = _ig_container({"upload_type": "resumable"}, caption, thumb_offset_ms, cover_url)
             cid = res["id"]
             up = requests.post(res.get("uri") or f"{RUPLOAD_IG}/{cid}", headers={
                 "Authorization": f"OAuth {_token()}", "offset": "0", "file_size": str(len(data)),
@@ -217,7 +228,7 @@ def ig_upload(video, caption, thumb_offset_ms, public_url=None):
             time.sleep(30 * (attempt + 1))
     if public_url:
         print(f"Trying Instagram upload from the public URL {public_url}")
-        cid = _ig_container({"video_url": public_url}, caption, thumb_offset_ms)["id"]
+        cid = _ig_container({"video_url": public_url}, caption, thumb_offset_ms, cover_url)["id"]
         ig_wait(cid)
         return cid
     raise last
@@ -298,7 +309,7 @@ def publish(dry_run=False):
     if key in posted and "instagram" in posted[key]:
         print(f"{key} already on Instagram: {posted[key]['instagram']}")
     else:
-        cid = ig_upload(job["video"], job["caption"], job["thumb_offset_ms"], job.get("public_url"))
+        cid = ig_upload(job["video"], job["caption"], job["thumb_offset_ms"], job.get("public_url"), job.get("cover_url"))
         if dry_run:
             print(f"DRY RUN OK: Instagram accepted and processed {job['episode']} (container {cid}). "
                   "Nothing was published.")
