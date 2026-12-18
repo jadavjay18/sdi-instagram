@@ -100,18 +100,22 @@ def pick_row(date, force_date=False):
 
 # Scheduled runs post only inside this IST window. GitHub can start a scheduled run hours late,
 # so several cron times are set and any run outside the window simply waits for the next one.
-WINDOW_IST = (12, 30, 21, 0)  # 12:30 PM to 9:00 PM
+WINDOW_IST = (19, 30, 23, 30)          # Mon-Fri: 7:30 PM to 11:30 PM
+WINDOW_IST_WEEKEND = (20, 30, 23, 30)  # Sat-Sun: 8:30 PM to 11:30 PM
 
 
 def in_window(now=None):
     now = now or datetime.now(IST)
-    start = now.replace(hour=WINDOW_IST[0], minute=WINDOW_IST[1], second=0, microsecond=0)
-    end = now.replace(hour=WINDOW_IST[2], minute=WINDOW_IST[3], second=0, microsecond=0)
+    w = WINDOW_IST_WEEKEND if now.weekday() >= 5 else WINDOW_IST
+    start = now.replace(hour=w[0], minute=w[1], second=0, microsecond=0)
+    end = now.replace(hour=w[2], minute=w[3], second=0, microsecond=0)
     return start <= now <= end
 
 
 def prepare(date, force_date=False):
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not in_window():
+    # scheduled runs and undated triggers (e.g. the old cron-job.org 1 PM call) wait for the window;
+    # a manual run with a date posts at once
+    if not force_date and not in_window():
         print(f"Outside the posting window ({datetime.now(IST):%H:%M} IST). Nothing posted; the next run will post.")
         set_output("ready", "false")
         return
