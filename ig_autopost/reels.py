@@ -100,8 +100,8 @@ def pick_row(date, force_date=False):
 
 # Scheduled runs post only inside this IST window. GitHub can start a scheduled run hours late,
 # so several cron times are set and any run outside the window simply waits for the next one.
-WINDOW_IST = (19, 30, 23, 30)          # Mon-Fri: 7:30 PM to 11:30 PM
-WINDOW_IST_WEEKEND = (20, 30, 23, 30)  # Sat-Sun: 8:30 PM to 11:30 PM
+WINDOW_IST = (19, 30, 23, 59)          # Mon-Fri: 7:30 PM to midnight
+WINDOW_IST_WEEKEND = (20, 30, 23, 59)  # Sat-Sun: 8:30 PM to midnight
 
 
 def in_window(now=None):

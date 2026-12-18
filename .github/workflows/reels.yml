@@ -4,7 +4,7 @@ on:
   schedule:
     # Every 15 min from 7:35 PM to 11:20 PM IST. A run posts only inside the window
     # (Mon-Fri from 7:30 PM, Sat-Sun from 8:30 PM IST), at most one Reel per day; other runs stop.
-    - cron: "5,20,35,50 14-17 * * *"
+    - cron: "5,20,35,50 14-18 * * *"
   workflow_dispatch:
     inputs:
       date:
