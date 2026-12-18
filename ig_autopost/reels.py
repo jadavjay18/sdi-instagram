@@ -136,7 +136,8 @@ def prepare(date, force_date=False):
     if key in posted:  # two Reels on one date: keep both records
         key = f"{key}_{ep}"
     WORK.mkdir(parents=True, exist_ok=True)
-    if ep.startswith("dealu"):
+    prebuilt = (PREBUILT / f"{ep}.mp4").exists()
+    if ep.startswith("dealu") or prebuilt:
         src = PREBUILT / f"{ep}.mp4"
         if not src.exists():
             raise FileNotFoundError(f"{src} is missing: upload it to reels/dealu/ first")
@@ -153,7 +154,7 @@ def prepare(date, force_date=False):
         shutil.copyfile(SERIES / "out" / filename, video)
     repo = os.environ.get("GITHUB_REPOSITORY")
     public_url = (f"https://raw.githubusercontent.com/{repo}/main/reels/dealu/{ep}.mp4"
-                  if repo and ep.startswith("dealu") else None)
+                  if repo and (ep.startswith("dealu") or prebuilt) else None)
     cover = PREBUILT / f"{ep}_cover.jpg"  # optional custom Reel cover, e.g. reels/dealu/dealu7_cover.jpg
     cover_url = (f"https://raw.githubusercontent.com/{repo}/main/reels/dealu/{ep}_cover.jpg"
                  if repo and cover.exists() else None)
