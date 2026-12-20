@@ -23,6 +23,7 @@ LOGO = BASE / "assets" / "logo.png"
 LOGO_B64 = BASE / "assets" / "logo.b64"
 
 W, H = 1080, 1350
+K = 1.0  # vertical scale for decoration positions (0.8 on the square YouTube format)
 SS = 2  # decorations are drawn at 2x and scaled down for smooth edges
 
 IVORY = (255, 248, 236)
@@ -185,23 +186,26 @@ class Art:
     def __init__(self, bg):
         self.im = Image.new("RGB", (W * SS, H * SS), bg)
         self.d = ImageDraw.Draw(self.im, "RGBA")
+        self.k = 1.0  # set to K while drawing background decorations
 
     @staticmethod
     def c(col, a=1.0):
         return tuple(col[:3]) + (int(255 * a),)
 
     def s(self, pts):
-        return [(x * SS, y * SS) for x, y in pts]
+        return [(x * SS, y * self.k * SS) for x, y in pts]
 
     def poly(self, pts, col, a=1.0):
         self.d.polygon(self.s(pts), fill=self.c(col, a))
 
     def circle(self, x, y, r, col, a=1.0, outline=None, width=0, oa=1.0):
+        y = y * self.k
         box = [(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS]
         self.d.ellipse(box, fill=self.c(col, a) if col else None,
                        outline=self.c(outline, oa) if outline else None, width=int(width * SS))
 
     def rect(self, x0, y0, x1, y1, col, a=1.0, r=0, outline=None, width=0):
+        y0, y1 = y0 * self.k, y1 * self.k
         self.d.rounded_rectangle([x0 * SS, y0 * SS, x1 * SS, y1 * SS], radius=r * SS,
                                  fill=self.c(col, a) if col else None,
                                  outline=self.c(outline) if outline else None, width=int(width * SS))
@@ -219,6 +223,7 @@ class Art:
         return out
 
     def glow(self, x, y, r, col, a):
+        y = y * self.k
         n = 96
         g = Image.new("L", (n, n))
         g.putdata([int(255 * a * max(0.0, 1 - math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) / (n / 2)) ** 2)
@@ -367,6 +372,7 @@ def background(theme, kind, P, seed):
     """kind: cover | light | light2 | dark | cta. Returns an Art canvas with the decorations."""
     bg = P["dark"] if kind in ("cover", "dark") else P["light"]
     A = Art(bg)
+    A.k = K
     ac, ac2 = P["accent"], P["accent2"]
     on_dark = kind in ("cover", "dark")
     if theme == "christmas":
@@ -530,6 +536,7 @@ def background(theme, kind, P, seed):
             ribbons(A, 1220, [SAFFRON, (235, 228, 214), GREEN], 30, 8, 0.85, 22)
             for sx, sy, sr in ((90, 1120, 10), (990, 1100, 12)):
                 sparkle(A, sx, sy, sr)
+    A.k = 1.0
     return A
 
 
@@ -764,7 +771,7 @@ def swipe(d, A, dark, last, P, phase):
     label = "Link in bio" if last else "Swipe karo"
     tw = _measure.textlength(label, font=f)
     arrow = 0 if last else 34
-    x1, y0, y1 = W - 36, 1256, 1316
+    x1, y0, y1 = W - 36, H - 94, H - 34
     x0 = x1 - tw - arrow - 48
     col = GOLD if dark else (190, 110, 0)
     if phase == "art":
@@ -787,13 +794,19 @@ def render_cover(P, theme, c, total, seed):
     maxw = 880
     tag = Text(c.get("pillar", ""), "medium", 28, WHITE, maxw - 60, max_lines=1, min_size=22)
     kicker = c.get("cover_kicker", "").strip()
-    kb = Text(kicker, "italic", 120, GOLD, maxw, lh=1.08, max_lines=1, min_size=60) if kicker else None
-    tb = Text(c["cover_title"], "head", 88, IVORY, maxw, lh=1.08, max_lines=3, min_size=56)
-    sb = Text(c.get("cover_sub", ""), "body", 38, (235, 230, 220), maxw, lh=1.38, max_lines=3, min_size=28)
-    blocks = [("tag", 56)] + ([("kick", kb.height)] if kb else []) + [("title", tb.height), ("sub", sb.height)]
-    gap = 24
-    total_h = sum(h for _, h in blocks) + gap * (len(blocks) - 1)
-    y = max(560, BOTTOM - total_h)
+    ymin = int(560 * H / 1350)
+    ks, ts, ss = 120, 88, 38
+    for _ in range(12):
+        kb = Text(kicker, "italic", ks, GOLD, maxw, lh=1.08, max_lines=1, min_size=56) if kicker else None
+        tb = Text(c["cover_title"], "head", ts, IVORY, maxw, lh=1.08, max_lines=3, min_size=52)
+        sb = Text(c.get("cover_sub", ""), "body", ss, (235, 230, 220), maxw, lh=1.38, max_lines=3, min_size=26)
+        blocks = [("tag", 56)] + ([("kick", kb.height)] if kb else []) + [("title", tb.height), ("sub", sb.height)]
+        gap = 24 if H >= 1350 else 18
+        total_h = sum(h for _, h in blocks) + gap * (len(blocks) - 1)
+        if total_h <= BOTTOM - ymin:
+            break
+        ks, ts, ss = ks - 8, ts - 6, max(26, ss - 2)
+    y = max(ymin, BOTTOM - total_h)
     tag_w = int(_measure.textlength(tag.text, font=tag.font)) + 56
     A.rect(80, y, 80 + tag_w, y + 56, P["accent"], r=28)
     chrome_art(A, True)
@@ -901,14 +914,15 @@ def render_cta(P, theme, total, greeting, seed):
         first, second = greeting[0], greeting[1]
     else:
         first, second = "Ye post kaam ki", "lagi?"
-    f1 = font("head", 92)
-    f2 = font("italic", 92)
+    big = 92 if H >= 1350 else 76
+    f1 = font("head", big)
+    f2 = font("italic", big)
     while max(_measure.textlength(first, font=f1), _measure.textlength(second, font=f2)) > 880:
         f1, f2 = font("head", f1.size - 4), font("italic", f2.size - 4)
     title_h = int(f1.size * 1.1) * 2
-    row_h, gap = 150, 24
+    row_h, gap = (150, 24) if H >= 1350 else (124, 16)
     total_h = title_h + 40 + 3 * row_h + 2 * gap
-    y0 = max(300, (TOP + 60) + (BOTTOM - TOP - 60 - total_h) // 2)
+    y0 = max(TOP + 20, (TOP + 60) + (BOTTOM - TOP - 60 - total_h) // 2)
     ry = y0 + title_h + 40
     for i in range(3):
         y = ry + i * (row_h + gap)
@@ -925,9 +939,9 @@ def render_cta(P, theme, total, greeting, seed):
     rt, rs = font("head", 40), font("body", 29)
     for i, (t, s) in enumerate(rows):
         y = ry + i * (row_h + gap)
-        d.text((216, y + 30), t, font=rt, fill=P["dark"])
+        d.text((216, y + row_h // 2 - 46), t, font=rt, fill=P["dark"])
         sub = Text(s, "body", 29, (90, 96, 106), 750, max_lines=1, min_size=22)
-        d.text((216, y + 88), sub.text, font=sub.font, fill=(90, 96, 106))
+        d.text((216, y + row_h // 2 + 12), sub.text, font=sub.font, fill=(90, 96, 106))
     counter(d, None, total, total, False, P, "text")
     swipe(d, None, False, True, P, "text")
     return img
@@ -947,11 +961,25 @@ def render_themed(content, date, theme, out_dir):
     icons = pick_icons(slides, content.get("topic", ""))
     content["icons"] = icons
     content["theme"] = theme
-    imgs = [render_cover(P, theme, content, total, seed)]
-    for i, p in enumerate(slides, 1):
-        kind = POINT_KINDS[(i - 1) % len(POINT_KINDS)]
-        imgs.append(render_point(P, theme, p, i, i + 1, total, icons[i - 1], kind, seed + i))
-    imgs.append(render_cta(P, theme, total, greeting, seed))
+    paths = _render_set(P, theme, content, slides, icons, total, seed, greeting, out_dir)
+    try:  # square 1:1 copy for YouTube community posts (YouTube crops 4:5 images in the feed)
+        _render_set(P, theme, content, slides, icons, total, seed, greeting, out_dir / "yt", height=1080)
+    except Exception as e:  # never block the Instagram post
+        print(f"::warning::YouTube square slides failed: {e}")
+    return paths
+
+
+def _render_set(P, theme, content, slides, icons, total, seed, greeting, out_dir, height=1350):
+    global H, TOP, BOTTOM, K
+    H, TOP, BOTTOM, K = height, (240 if height >= 1350 else 228), height - 150, height / 1350
+    try:
+        imgs = [render_cover(P, theme, content, total, seed)]
+        for i, p in enumerate(slides, 1):
+            kind = POINT_KINDS[(i - 1) % len(POINT_KINDS)]
+            imgs.append(render_point(P, theme, p, i, i + 1, total, icons[i - 1], kind, seed + i))
+        imgs.append(render_cta(P, theme, total, greeting, seed))
+    finally:
+        H, TOP, BOTTOM, K = 1350, 240, 1200, 1.0
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for i, im in enumerate(imgs, 1):
@@ -959,3 +987,15 @@ def render_themed(content, date, theme, out_dir):
         im.save(path, "JPEG", quality=92, optimize=True, progressive=False)
         paths.append(path)
     return paths
+
+
+def square_copies(paths, out_dir):
+    """Square YouTube copies for the classic design: slide centred on a soft blurred fill."""
+    from PIL import ImageFilter
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for p in paths:
+        im = Image.open(p).convert("RGB")
+        bg = im.resize((1080, 1080)).filter(ImageFilter.GaussianBlur(40))
+        fg = im.resize((864, 1080), Image.LANCZOS)
+        bg.paste(fg, (108, 0))
+        bg.save(out_dir / p.name, "JPEG", quality=92)
