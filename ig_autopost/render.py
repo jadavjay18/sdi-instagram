@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .themes import LEAD_NUM, render_themed, theme_for
+from .themes import LEAD_NUM, render_themed, square_copies, theme_for
 
 BASE = Path(__file__).resolve().parent.parent
 FONTS = BASE / "fonts"
@@ -311,6 +311,15 @@ def render_post(content: dict, out_dir: Path) -> list:
     theme = theme_for(out_dir.name)
     if theme:
         return render_themed(content, out_dir.name, theme, out_dir)
+    paths = _render_classic(content, out_dir)
+    try:
+        square_copies(paths, out_dir / "yt")
+    except Exception as e:
+        print(f"::warning::YouTube square slides failed: {e}")
+    return paths
+
+
+def _render_classic(content, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     slides = content["slides"]
     total = len(slides) + 2
