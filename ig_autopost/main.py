@@ -53,9 +53,9 @@ def set_output(name, value):
 
 
 def prepare(date):
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not 19 <= datetime.now(IST).hour <= 23:
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not 15 <= datetime.now(IST).hour <= 23:
         # GitHub sometimes starts scheduled runs hours late; never post in the middle of the night
-        print("Scheduled run outside the 7 PM - midnight IST posting window; skipping.")
+        print("Scheduled run outside the 3 PM - midnight IST posting window; skipping.")
         set_output("ready", "false")
         return
     posted = load_posted()
