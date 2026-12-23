@@ -10,6 +10,9 @@ on:
       date:
         description: "Post exactly this calendar row (YYYY-MM-DD). Leave empty for the next due Reel."
         required: false
+      episode:
+        description: "Post this one episode now (e.g. promo_website), outside the daily Reel limit"
+        required: false
       dry_run:
         description: "Test only: render and upload to Instagram, but do NOT publish"
         type: boolean
@@ -43,7 +46,7 @@ jobs:
 
       - name: Render the due episode
         id: prep
-        run: python -m ig_autopost.reels prepare ${{ github.event.inputs.date && format('--date {0}', github.event.inputs.date) || '' }}
+        run: python -m ig_autopost.reels prepare ${{ github.event.inputs.date && format('--date {0}', github.event.inputs.date) || '' }} ${{ github.event.inputs.episode && format('--episode {0}', github.event.inputs.episode) || '' }}
 
       - name: Keep a copy of the video (Actions > this run > Artifacts)
         if: steps.prep.outputs.ready == 'true'

@@ -93,7 +93,8 @@ def pick_row(date, force_date=False):
     if force_date:
         same_day = [r for r in rows if r["date"].strip() == date]
         return next((r for r in same_day if r["episode"].strip() not in done), same_day[0] if same_day else None)
-    due = sorted((r for r in rows if r["date"].strip() <= date and r["episode"].strip() not in done),
+    due = sorted((r for r in rows if r["date"].strip() <= date and r["episode"].strip() not in done
+                  and not r["episode"].strip().startswith("promo")),  # promo rows post only via --episode
                  key=lambda r: r["date"])
     return due[0] if due else None
 
@@ -112,7 +113,14 @@ def in_window(now=None):
     return start <= now <= end
 
 
-def prepare(date, force_date=False):
+def prepare(date, force_date=False, episode=None):
+    if episode:  # one-off post of a named row (e.g. promo_website), at once, outside the daily limit
+        row = next((r for r in load_rows() if r["episode"].strip() == episode), None)
+        if not row:
+            raise SystemExit(f"No calendar row for episode {episode}")
+        if episode in posted_episodes(load_posted()):
+            print(f"{episode} is already posted."); set_output("ready", "false"); return
+        return _prepare_row(row)
     # scheduled runs and undated triggers (e.g. the old cron-job.org 1 PM call) wait for the window;
     # a manual run with a date posts at once
     if not force_date and not in_window():
@@ -121,7 +129,8 @@ def prepare(date, force_date=False):
         return
     if not force_date:  # scheduled runs and the cron-job.org 1 PM trigger: at most one Reel per day
         today = datetime.now(IST).strftime("%Y-%m-%d")
-        if any(str(v.get("posted_at", "")).startswith(today) for v in load_posted().values()):
+        if any(str(v.get("posted_at", "")).startswith(today) and not str(v.get("episode", "")).startswith("promo")
+               for v in load_posted().values()):
             print("A Reel was already posted today; a missed Reel waits for tomorrow.")
             set_output("ready", "false")
             return
@@ -130,6 +139,10 @@ def prepare(date, force_date=False):
         print(f"No Reel due on {date} (or all due Reels are already posted).")
         set_output("ready", "false")
         return
+    _prepare_row(row)
+
+
+def _prepare_row(row):
     ep = row["episode"].strip()
     posted = load_posted()
     if ep in posted_episodes(posted):
@@ -345,8 +358,9 @@ if __name__ == "__main__":
     ap.add_argument("stage", choices=["prepare", "publish"])
     ap.add_argument("--date", default=None, help="YYYY-MM-DD. With prepare: post exactly this calendar row.")
     ap.add_argument("--dry-run", action="store_true", help="publish: upload and check only, never post")
+    ap.add_argument("--episode", default=None, help="prepare: post this calendar row's episode now (e.g. promo_website)")
     a = ap.parse_args()
     if a.stage == "prepare":
-        prepare(a.date or today_ist(), force_date=bool(a.date))
+        prepare(a.date or today_ist(), force_date=bool(a.date), episode=a.episode)
     else:
         publish(dry_run=a.dry_run)
