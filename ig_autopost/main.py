@@ -5,6 +5,7 @@ Stages (run by GitHub Actions, see .github/workflows/daily_post.yml):
   (workflow commits + pushes posts/<date>/ so the images get public URLs)
   python -m ig_autopost.main publish   -> posts the carousel to Instagram, records it in posts/posted.json
   python -m ig_autopost.main preview --date 2026-12-01  -> local test: write + render only, never posts
+  python -m ig_autopost.main ahead     -> make slides for the next 3 days in advance (never posts; see prepare_ahead.yml)
 """
 import argparse
 import csv
@@ -67,6 +68,14 @@ def prepare(date):
         else:
             print(f"{date} already posted, nothing to do.")
         return
+    out_dir = POSTS / date
+    if (out_dir / "content.json").exists():
+        ready = json.loads((out_dir / "content.json").read_text())
+        if ready.get("slide_files") and all((out_dir / n).exists() for n in ready["slide_files"]):
+            # made in advance by the "ahead" stage (prepare_ahead.yml); post exactly those slides
+            print(f"Using slides prepared earlier for {date}: {ready.get('topic')}")
+            set_output("ready", "true")
+            return
     row = load_row(date)
     if not row:
         print(f"No calendar row for {date}. Add one to content/calendar.csv.")
@@ -80,6 +89,35 @@ def prepare(date):
     (out_dir / "content.json").write_text(json.dumps(content, ensure_ascii=False, indent=2))
     print(f"Prepared {len(paths)} slides for {date}: {row['topic']}")
     set_output("ready", "true")
+
+
+def prepare_ahead(_date=None, days=3):
+    """Write + render slides for the next few days in advance. Never posts anything.
+    The daily run later finds these slides and posts them on their own day as usual."""
+    posted = load_posted()
+    start = datetime.now(IST).date()
+    made = []
+    for i in range(1, days + 1):
+        d = (start + timedelta(days=i)).isoformat()
+        out_dir = POSTS / d
+        if d in posted or (out_dir / "content.json").exists():
+            print(f"{d}: already prepared or posted")
+            continue
+        row = load_row(d)
+        if not row:
+            print(f"{d}: no calendar row")
+            continue
+        try:
+            content = write_post(row)
+            paths = render_post(content, out_dir)
+            content["slide_files"] = [p.name for p in paths]
+            content["caption_full"] = build_caption(content)
+            (out_dir / "content.json").write_text(json.dumps(content, ensure_ascii=False, indent=2))
+            made.append(d)
+            print(f"{d}: prepared {len(paths)} slides: {row['topic']}")
+        except Exception as e:  # e.g. Gemini down; the daily run will make this day's slides itself
+            print(f"::warning::{d}: could not prepare ahead ({e})")
+    set_output("made", "true" if made else "false")
 
 
 def public_url(date, name):
@@ -159,8 +197,9 @@ def preview(date):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["prepare", "publish", "facebook", "preview"])
+    ap.add_argument("stage", choices=["prepare", "publish", "facebook", "preview", "ahead"])
     ap.add_argument("--date", default=None, help="YYYY-MM-DD (default: today in IST)")
     a = ap.parse_args()
     d = a.date or today_ist()
-    {"prepare": prepare, "publish": publish, "facebook": facebook, "preview": preview}[a.stage](d)
+    {"prepare": prepare, "publish": publish, "facebook": facebook, "preview": preview,
+     "ahead": prepare_ahead}[a.stage](d)
